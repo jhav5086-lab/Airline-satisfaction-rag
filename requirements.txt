@@ -1,4 +1,8 @@
-streamlit>=1.40
-sentence-transformers>=3.0
-groq>=0.11
+streamlit>=1.50
 numpy
+pandas
+scikit-learn
+matplotlib
+reportlab
+pillow
+groq>=0.11
