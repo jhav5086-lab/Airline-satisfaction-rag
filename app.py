@@ -280,20 +280,56 @@ def _extract_nums(text: str) -> set:
             pass
     return out
 
+def _with_scaled(nums: set) -> set:
+    """Add thousand/million-scaled variants so '$1M' matches a context value of '1,000,000'."""
+    extra = set()
+    for n in nums:
+        if n >= 1e6:
+            extra.add(round(n / 1e6, 4))
+        if n >= 1e3:
+            extra.add(round(n / 1e3, 4))
+    return nums | extra
+
+def _decimals(raw: str) -> int:
+    return len(raw.split('.')[1]) if '.' in raw else 0
+
+def _in_context(raw: str, ctx_nums: set) -> bool:
+    try:
+        v = float(raw.replace(',', ''))
+    except ValueError:
+        return True
+    d = _decimals(raw)
+    return any(round(c, d) == round(v, d) for c in ctx_nums)
+
+def _derived_pct_ok(raw: str, ctx_nums: set) -> bool:
+    """A percentage is accepted if it equals the ratio of two numbers found in the context."""
+    try:
+        pct = float(raw.replace(',', ''))
+    except ValueError:
+        return True
+    tol = 0.5 * (10 ** -_decimals(raw)) + 1e-9
+    nums = [n for n in sorted(ctx_nums) if n > 0][:200]
+    for a in nums:
+        for b in nums:
+            if b >= a and abs(a / b * 100 - pct) <= tol:
+                return True
+    return False
+
 def verify_numbers(answer: str, retrieved: list) -> list:
     ctx_nums = set()
     for c in retrieved:
         ctx_nums |= _extract_nums(c["text"])
+    ctx_nums = _with_scaled(ctx_nums)
+
     unverified = []
     for m in NUM_PATTERN.finditer(answer):
         raw = m.group(0)
-        try:
-            v = round(float(raw.replace(',', '')), 4)
-        except ValueError:
+        if _in_context(raw, ctx_nums):
             continue
-        decimals = len(raw.split('.')[1]) if '.' in raw else 0
-        if not any(round(c, decimals) == round(v, decimals) for c in ctx_nums):
-            unverified.append(raw)
+        is_pct = answer[m.end():m.end() + 3].lstrip().startswith("%")
+        if is_pct and _derived_pct_ok(raw, ctx_nums):  # e.g. 47.75% = 1,134 / 2,375
+            continue
+        unverified.append(raw)
     return unverified
 
 def _norm_title(t: str) -> str:
